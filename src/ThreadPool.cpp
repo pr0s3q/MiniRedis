@@ -5,8 +5,9 @@
 
 #include <thread>
 
-ThreadPool::ThreadPool(TaskQueue& taskQueue)
+ThreadPool::ThreadPool(TaskQueue& taskQueue, Database& db)
     : m_taskQueue(taskQueue)
+    , m_database(db)
 {
     //
     // Use all threads minus 2 for the rest of the OS
@@ -32,7 +33,7 @@ ThreadPool::ThreadPool(TaskQueue& taskQueue)
                 if (!clientDescriptor.has_value())
                     return;
 
-                TcpConnection::HandleClient(clientDescriptor.value());
+                TcpConnection::HandleClient(m_database, clientDescriptor.value());
             }
         });
     }

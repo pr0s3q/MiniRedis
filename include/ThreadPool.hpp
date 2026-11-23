@@ -3,12 +3,13 @@
 #include <thread>
 #include <vector>
 
+class Database;
 class TaskQueue;
 
 class ThreadPool
 {
 public:
-    explicit ThreadPool(TaskQueue& taskQueue);
+    explicit ThreadPool(TaskQueue& taskQueue, Database& db);
 
     ~ThreadPool();
 
@@ -22,4 +23,5 @@ public:
 private:
     std::vector<std::thread> m_threads;
     TaskQueue& m_taskQueue;
+    Database& m_database;
 };

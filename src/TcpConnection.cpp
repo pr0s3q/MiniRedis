@@ -2,15 +2,19 @@
 
 #include <array>
 #include <cstddef>
+#include <sstream>
 #include <string>
 #include <string_view>
+#include <optional>
 #include <utility>
+#include <vector>
 
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
 
 #include <Logger.hpp>
+#include <Database.hpp>
 
 namespace
 {
@@ -27,7 +31,7 @@ namespace
             Logger::LogError("close");
     }
 
-    int SendResponse(const int fileDescriptor)
+    int SendResponse(const int fileDescriptor, const std::string_view& responseMessage)
     {
         //
         // send - send a message on a socket
@@ -38,9 +42,8 @@ namespace
         // Return - Upon successful completion, send() shall return the number of bytes sent.
         // Otherwise, -1 shall be returned and errno set to indicate the error.
         //
-        constexpr std::string_view successfulResponse = "OK\n";
-        constexpr std::size_t successfulResLen = successfulResponse.size();
-        const ssize_t sendResult = send(fileDescriptor, successfulResponse.data(), successfulResLen, MSG_NOSIGNAL);
+        const std::size_t successfulResLen = responseMessage.size();
+        const ssize_t sendResult = send(fileDescriptor, responseMessage.data(), successfulResLen, MSG_NOSIGNAL);
         if (sendResult < 0)
         {
             TcpConnection::HandleError(fileDescriptor, "send");
@@ -49,7 +52,7 @@ namespace
 
         if (std::cmp_less(sendResult, successfulResLen))
         {
-            Logger::LogError("send: partial write, sent {} of {} bytes", sendResult, successfulResLen);
+            Logger::LogError("send: partial write, sent {} of {} bytes\n", sendResult, successfulResLen);
             Close(fileDescriptor);
             return -1;
         }
@@ -60,7 +63,7 @@ namespace
 
 namespace TcpConnection
 {
-    void HandleClient(const int clientFileDescriptor)
+    void HandleClient(Database& db, const int clientFileDescriptor)
     {
         while (true)
         {
@@ -88,7 +91,7 @@ namespace TcpConnection
                 if (receiveResult == 0)
                 {
 #ifdef LOGS
-                    Logger::LogSuccess("Client disconnected");
+                    Logger::LogSuccess("Client disconnected\n");
 #endif
                     Close(clientFileDescriptor);
                     return;
@@ -101,7 +104,7 @@ namespace TcpConnection
                 {
                     // No new line character - call recv again
 #ifdef LOGS
-                    Logger::LogInformation("Partial message: {}", message);
+                    Logger::LogInformation("Partial message: {}\n", message);
 #endif
                     command.append(message);
                     message.clear();
@@ -113,12 +116,28 @@ namespace TcpConnection
                 {
                     command.append(message.substr(0, pos));
                     message.erase(0, pos + 1);
-                    Logger::LogMessage("{}", command);
+
+                    std::string outResponse;
+                    int result = RunCommand(db, command, outResponse);
 
                     // Don't close the file descriptor if SendResponse returns -1 (failure)
                     // SendResponse have implemented error handling and connection closing
-                    if (SendResponse(clientFileDescriptor) < 0)
-                        return;
+                    if (result == -1)
+                    {
+                        Logger::LogError("{}", outResponse);
+                        if (SendResponse(clientFileDescriptor, outResponse) < 0)
+                            return;
+                    }
+                    else if (result == 0) {
+                        Logger::LogMessage("Command '{}' executed successfully\n", command);
+                        if (SendResponse(clientFileDescriptor, SUCCESS) < 0)
+                            return;
+                    }
+                    else {
+                        Logger::LogMessage("Command '{}' executed successfully\n", command);
+                        if (SendResponse(clientFileDescriptor, outResponse) < 0)
+                            return;
+                    }
 
                     command.clear();
 
@@ -140,6 +159,131 @@ namespace TcpConnection
     {
         Logger::LogError(str);
         Close(fileDescriptor);
+        return -1;
+    }
+
+    int RunCommand(Database& db, const std::string& command, std::string& outResponse)
+    {
+        std::istringstream iss(command);
+        std::vector<std::string> words;
+
+        std::string word;
+        while (iss >> word)
+            words.push_back(word);
+
+        // Available commands:
+        // SET - set value for specific key. If entry does not exist, create one
+        // GET - get value for specific key. If entry does not exist, return error
+        // DEL - deletes the entry for specific key. If entry does not exist, return error
+        // INC - increment value for specific key. If entry does not exist, of value is not a number type, return error
+        //
+        // Example of command use:
+        // SET key value
+        // GET key
+        // DEL key
+        // INC key
+
+        // No command is made out of more than 3 words
+        if (words.size() > 3)
+        {
+            outResponse = WRONG_COMMAND_ARGUMENT_COUNT;
+            return -1;
+        }
+
+        if (words.empty())
+        {
+            outResponse = EMPTY_COMMAND;
+            return -1;
+        }
+
+        if (words.at(0) == SET_COMMAND)
+        {
+            if (words.size() != 3)
+            {
+                outResponse = SET_COMMAND_ARGUMENT_COUNT;
+                return -1;
+            }
+
+            db.Set(words.at(1), words.at(2));
+            return 0;
+        }
+
+        if (words.at(0) == GET_COMMAND)
+        {
+            if (words.size() != 2)
+            {
+                outResponse = GET_COMMAND_ARGUMENT_COUNT;
+                return -1;
+            }
+
+            const std::optional<std::string> result = db.Get(words.at(1));
+            if (!result.has_value())
+            {
+                outResponse = NO_RECORD_FOR_GIVEN_KEY;
+                return -1;
+            }
+
+            outResponse = result.value() + '\n';
+            return 1;
+        }
+
+        if (words.at(0) == DELETE_COMMAND)
+        {
+            if (words.size() != 2)
+            {
+                outResponse = DEL_COMMAND_ARGUMENT_COUNT;
+                return -1;
+            }
+
+            bool result = db.Delete(words.at(1));
+            if (!result)
+            {
+                outResponse = NO_RECORD_FOR_GIVEN_KEY;
+                return -1;
+            }
+
+            return 0;
+        }
+
+        if (words.at(0) == INCREMENT_COMMAND)
+        {
+            if (words.size() != 2)
+            {
+                outResponse = INC_COMMAND_ARGUMENT_COUNT;
+                return -1;
+            }
+
+            const int result = db.Increment(words.at(1));
+
+            if (result == -1)
+            {
+                outResponse = NO_RECORD_FOR_GIVEN_KEY;
+                return -1;
+            }
+
+            if (result == -2)
+            {
+                outResponse = INC_invalid_argument;
+                return -1;
+            }
+
+            if (result == -3)
+            {
+                outResponse = INC_out_of_range;
+                return -1;
+            }
+
+            if (result == -4)
+            {
+                outResponse = INC_INT32_MAX;
+                return -1;
+            }
+
+            return 0;
+        }
+
+        // Unknown command
+        outResponse = UNKNOWN_COMMAND;
         return -1;
     }
 }

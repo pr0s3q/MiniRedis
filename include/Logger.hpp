@@ -54,7 +54,6 @@ private:
         try
         {
             std::print(_fmt, std::forward<Args>(_args)...);
-            std::print("\n");
         }
         catch (std::format_error& e)
         {
@@ -70,7 +69,7 @@ private:
         {
             std::print("\033[93m");
             std::print(_fmt, std::forward<Args>(_args)...);
-            std::print("\033[0m\n");
+            std::print("\033[0m");
         }
         catch (std::format_error& e)
         {
@@ -86,7 +85,7 @@ private:
         {
             std::print("\033[32m");
             std::print(_fmt, std::forward<Args>(_args)...);
-            std::print("\033[0m\n");
+            std::print("\033[0m");
         }
         catch (std::format_error& e)
         {
@@ -101,7 +100,6 @@ private:
         try
         {
             std::print(std::cerr, _fmt, std::forward<Args>(_args)...);
-            std::print(std::cerr, "\n");
         }
         catch (std::format_error& e)
         {

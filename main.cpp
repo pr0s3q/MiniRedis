@@ -12,6 +12,8 @@
 #include <ThreadPool.hpp>
 #include <Logger.hpp>
 
+#include "Database.hpp"
+
 //
 // Docs from
 // https://pubs.opengroup.org/onlinepubs/9799919799/
@@ -47,8 +49,9 @@ int main()
     // Otherwise, -1 shall be returned, errno shall be set to indicate the error, and any object pointed to by address_len shall remain unchanged.
     //
 
+    Database db{};
     TaskQueue taskQueue{};
-    ThreadPool threadPool{ taskQueue };
+    ThreadPool threadPool{ taskQueue, db };
 
     while (true)
     {
@@ -59,7 +62,7 @@ int main()
         {
             if (errno == EINTR && stopRequested != 0)
             {
-                Logger::LogInformation("Server terminated!");
+                Logger::LogInformation("Server terminated!\n");
                 break;
             }
 
