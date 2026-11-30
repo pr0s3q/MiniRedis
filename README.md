@@ -88,5 +88,6 @@ clang-tidy \
   -header-filter='.*' \
   -- \
   -std=c++26 \
+  -DLOGS \
   -I./include
 ```

@@ -25,7 +25,9 @@ namespace TcpServer
         const int fileDescriptor = socket(AF_INET, SOCK_STREAM, 0);
         if (fileDescriptor < 0)
         {
+#ifdef LOGS
             Logger::LogError("socket");
+#endif
             return fileDescriptor;
         }
 

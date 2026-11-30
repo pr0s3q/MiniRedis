@@ -1,6 +1,5 @@
 #include <TcpConnection.hpp>
 
-#include <array>
 #include <cstddef>
 #include <sstream>
 #include <string>
@@ -27,8 +26,10 @@ namespace
         // otherwise, -1 shall be returned and errno set to indicate the error.
         //
         const int closeResult = close(fileDescriptor);
+#ifdef LOGS
         if (closeResult < 0)
             Logger::LogError("close");
+#endif
     }
 
     int SendResponse(const int fileDescriptor, const std::string_view& responseMessage)
@@ -52,7 +53,9 @@ namespace
 
         if (std::cmp_less(sendResult, successfulResLen))
         {
+#ifdef LOGS
             Logger::LogError("send: partial write, sent {} of {} bytes\n", sendResult, successfulResLen);
+#endif
             Close(fileDescriptor);
             return -1;
         }
@@ -75,13 +78,14 @@ namespace TcpConnection
             // Otherwise, -1 shall be returned and errno set to indicate the error.
             //
             constexpr std::size_t bufferSize {256};
-            std::array<char, bufferSize> buffer{};
+            std::string buffer{};
+            buffer.resize(bufferSize);
             std::string message{};
             std::string command{};
             message.reserve(bufferSize);
             while (true)
             {
-                const ssize_t receiveResult = recv(clientFileDescriptor, buffer.data(), sizeof(buffer), 0);
+                const ssize_t receiveResult = recv(clientFileDescriptor, buffer.data(), buffer.size(), 0);
                 if (receiveResult < 0)
                 {
                     HandleError(clientFileDescriptor, "recv");
@@ -124,17 +128,26 @@ namespace TcpConnection
                     // SendResponse have implemented error handling and connection closing
                     if (result == -1)
                     {
+#ifdef LOGS
+                        Logger::LogError("Command '{}' not executed successfully\n", command);
                         Logger::LogError("{}", outResponse);
+#endif
                         if (SendResponse(clientFileDescriptor, outResponse) < 0)
                             return;
                     }
-                    else if (result == 0) {
+                    else if (result == 0)
+                    {
+#ifdef LOGS
                         Logger::LogMessage("Command '{}' executed successfully\n", command);
+#endif
                         if (SendResponse(clientFileDescriptor, SUCCESS) < 0)
                             return;
                     }
-                    else {
+                    else
+                    {
+#ifdef LOGS
                         Logger::LogMessage("Command '{}' executed successfully\n", command);
+#endif
                         if (SendResponse(clientFileDescriptor, outResponse) < 0)
                             return;
                     }
@@ -157,7 +170,9 @@ namespace TcpConnection
 
     int HandleError(const int fileDescriptor, const char* str)
     {
+#ifdef LOGS
         Logger::LogError(str);
+#endif
         Close(fileDescriptor);
         return -1;
     }
