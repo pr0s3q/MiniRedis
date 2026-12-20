@@ -68,6 +68,8 @@ namespace TcpConnection
 {
     void HandleClient(Database& db, const int clientFileDescriptor)
     {
+        bool discardState = false;
+
         while (true)
         {
             //
@@ -104,22 +106,59 @@ namespace TcpConnection
                 message.append(buffer.data(), static_cast<std::size_t>(receiveResult));
 
                 std::size_t pos = message.find('\n');
+                // No new line character
                 if (pos == std::string::npos)
                 {
-                    // No new line character - call recv again
+                    // If discard state - dont append command.
+                    if (discardState)
+                    {
+                        message.clear();
+                        continue;
+                    }
+
+                    // If message is too big - set discard state, and don't append command
+                    if (message.size() > COMMAND_MAX_LENGTH)
+                    {
+                        discardState = true;
+                        message.clear();
+                        continue;
+                    }
 #ifdef LOGS
                     Logger::LogInformation("Partial message: {}\n", message);
 #endif
                     command.append(message);
                     message.clear();
+                    // If command is too big - set discard state, and clear the command
+                    if (command.size() > COMMAND_MAX_LENGTH)
+                    {
+                        discardState = true;
+                        command.clear();
+                    }
+
                     continue;
                 }
 
                 // New line character
                 while (pos != std::string::npos)
                 {
-                    command.append(message.substr(0, pos));
+                    if (!discardState)
+                        command.append(message.substr(0, pos));
+
                     message.erase(0, pos + 1);
+
+                    // Discard state - nothing will run
+                    if (discardState)
+                    {
+                        if (SendResponse(clientFileDescriptor, COMMAND_LENGTH_ERR) < 0)
+                            return;
+
+                        if (!command.empty())
+                            command.clear();
+
+                        pos = message.find('\n');
+                        discardState = false;
+                        continue;
+                    }
 
                     std::string outResponse;
                     int result = RunCommand(db, command, outResponse);
@@ -179,6 +218,18 @@ namespace TcpConnection
 
     int RunCommand(Database& db, const std::string& command, std::string& outResponse)
     {
+        if (command.empty())
+        {
+            outResponse = EMPTY_COMMAND;
+            return -1;
+        }
+
+        if (command.size() > COMMAND_MAX_LENGTH)
+        {
+            outResponse = COMMAND_LENGTH_ERR;
+            return -1;
+        }
+
         std::istringstream iss(command);
         std::vector<std::string> words;
 

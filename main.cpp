@@ -48,6 +48,8 @@ int main()
     TaskQueue taskQueue{};
     ThreadPool threadPool{ taskQueue, db };
 
+    Logger::LogSuccess("Server started successfully!");
+
     while (true)
     {
         //
